@@ -1,15 +1,15 @@
-import { type FlatBpcGraph, type MixedBpcGraph, type Vec2 } from "lib/types"
+import type { FlatBpcGraph, MixedBpcGraph } from "lib/types"
 
 export const convertFromFlatBpcGraph = (flat: FlatBpcGraph): MixedBpcGraph => {
   const boxes: MixedBpcGraph["boxes"] = []
   const pins: MixedBpcGraph["pins"] = []
 
-  /* ------------------------------------------------------------------ */
-  /*  Build Box lookup & objects                                        */
-  /* ------------------------------------------------------------------ */
-  const boxNodeMap = new Map<string, { x?: number; y?: number }>()
-  for (const n of flat.nodes.filter((n) => n.color === "box")) {
-    boxNodeMap.set(n.id, { x: n.x, y: n.y })
+  const boxNodesById: Record<string, { x?: number; y?: number }> = {}
+  const sortedBoxIds: string[] = []
+  for (const n of flat.nodes) {
+    if (n.color !== "box") continue
+    boxNodesById[n.id] = { x: n.x, y: n.y }
+    sortedBoxIds.push(n.id)
     if (n.x !== undefined && n.y !== undefined) {
       boxes.push({
         kind: "fixed",
@@ -20,23 +20,22 @@ export const convertFromFlatBpcGraph = (flat: FlatBpcGraph): MixedBpcGraph => {
       boxes.push({
         kind: "floating",
         boxId: n.id,
-        center:
-          n.x !== undefined && n.y !== undefined
-            ? { x: n.x, y: n.y }
-            : undefined,
+        center: undefined,
       })
     }
   }
+  sortedBoxIds.sort((a, b) => b.length - a.length)
 
-  /* ------------------------------------------------------------------ */
-  /*  Identify connected components of pin nodes                        */
-  /* ------------------------------------------------------------------ */
   const pinNodes = flat.nodes.filter((n) => n.color !== "box")
-  const adjacency = new Map<string, Set<string>>()
-  for (const n of pinNodes) adjacency.set(n.id, new Set())
+  const adjacency: Record<string, Set<string>> = {}
+  for (const n of pinNodes) {
+    adjacency[n.id] = new Set()
+  }
   for (const [a, b] of flat.undirectedEdges) {
-    adjacency.get(a)?.add(b)
-    adjacency.get(b)?.add(a)
+    if (adjacency[a] && adjacency[b]) {
+      adjacency[a]?.add(b)
+      adjacency[b]?.add(a)
+    }
   }
 
   const networkIdByPin: Record<string, string> = {}
@@ -45,47 +44,51 @@ export const convertFromFlatBpcGraph = (flat: FlatBpcGraph): MixedBpcGraph => {
     if (networkIdByPin[n.id]) continue
     const netId = `net${netCounter++}`
     const stack = [n.id]
-    while (stack.length) {
-      const current = stack.pop()!
-      if (networkIdByPin[current]) continue
+    while (stack.length > 0) {
+      const current = stack.pop()
+      if (!current || networkIdByPin[current]) continue
       networkIdByPin[current] = netId
-      for (const nb of adjacency.get(current) ?? []) stack.push(nb)
+      for (const nb of adjacency[current] ?? []) {
+        stack.push(nb)
+      }
     }
-  }
-
-  /* ------------------------------------------------------------------ */
-  /*  Build Pin objects                                                 */
-  /* ------------------------------------------------------------------ */
-  function getOffset(
-    p: { x?: number; y?: number },
-    bCenter?: Partial<Vec2>,
-  ): Vec2 {
-    if (
-      p.x !== undefined &&
-      p.y !== undefined &&
-      bCenter &&
-      bCenter.x !== undefined &&
-      bCenter.y !== undefined
-    ) {
-      return { x: p.x - bCenter.x, y: p.y - bCenter.y }
-    }
-    return { x: 0, y: 0 }
   }
 
   for (const n of pinNodes) {
-    const dashIdx = n.id.indexOf("-")
-    if (dashIdx === -1)
-      throw new Error(`Invalid pin node id "${n.id}" – no dash separator`)
-    const boxId = n.id.slice(0, dashIdx)
-    const pinId = n.id.slice(dashIdx + 1)
+    let boxId = n.boxId
+    let pinId = n.pinId
+    if (!boxId || !pinId) {
+      const matchedBoxId = sortedBoxIds.find((candidate) =>
+        n.id.startsWith(`${candidate}-`),
+      )
+      if (matchedBoxId) {
+        boxId = matchedBoxId
+        pinId = n.id.slice(matchedBoxId.length + 1)
+      } else {
+        const dashIdx = n.id.indexOf("-")
+        if (dashIdx === -1) {
+          throw new Error(`Invalid pin node id "${n.id}" – no dash separator`)
+        }
+        boxId = n.id.slice(0, dashIdx)
+        pinId = n.id.slice(dashIdx + 1)
+      }
+    }
 
-    const bCenter = boxNodeMap.get(boxId)!
+    const bCenter = boxNodesById[boxId]
+    const offset =
+      n.x !== undefined &&
+      n.y !== undefined &&
+      bCenter?.x !== undefined &&
+      bCenter?.y !== undefined
+        ? { x: n.x - bCenter.x, y: n.y - bCenter.y }
+        : { x: 0, y: 0 }
+
     pins.push({
       boxId,
       pinId,
       color: n.color,
-      networkId: networkIdByPin[n.id]!,
-      offset: getOffset(n, bCenter),
+      networkId: networkIdByPin[n.id] ?? "net0",
+      offset,
     })
   }
 
