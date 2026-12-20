@@ -7,9 +7,11 @@ export const getPinDirectionOrThrow = (
   boxIdOrBox: string | BpcBox,
   pinIdOrPin: string | BpcPin,
 ): Direction => {
+  const targetBoxId =
+    typeof boxIdOrBox === "string" ? boxIdOrBox : boxIdOrBox.boxId
   const pin =
     typeof pinIdOrPin === "string"
-      ? g.pins.find((p) => p.pinId === pinIdOrPin && p.boxId === boxIdOrBox)
+      ? g.pins.find((p) => p.pinId === pinIdOrPin && p.boxId === targetBoxId)
       : pinIdOrPin
   if (!pin) {
     throw new Error(`Pin not found "${pinIdOrPin}"`)

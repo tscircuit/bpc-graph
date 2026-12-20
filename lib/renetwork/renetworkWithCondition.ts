@@ -89,9 +89,10 @@ export const renetworkWithCondition = (
   }
 
   for (const [networkId, pins] of Object.entries(pinsByNetwork)) {
-    // Build adjacency: pinId -> Set<pinId>
-    const adj = new Map<string, Set<string>>()
-    for (const pin of pins) adj.set(pin.pinId, new Set())
+    // Build adjacency by pin index so pins on different boxes sharing a pinId
+    // do not collide
+    const adj = new Map<number, Set<number>>()
+    for (let i = 0; i < pins.length; i++) adj.set(i, new Set())
     for (let i = 0; i < pins.length; i++) {
       for (let j = i + 1; j < pins.length; j++) {
         const pinA = pins[i]!
@@ -105,24 +106,24 @@ export const renetworkWithCondition = (
             networkId,
           )
         ) {
-          adj.get(pinA.pinId)!.add(pinB.pinId)
-          adj.get(pinB.pinId)!.add(pinA.pinId)
+          adj.get(i)!.add(j)
+          adj.get(j)!.add(i)
         }
       }
     }
 
     // Find connected components (DFS)
-    const pinIdToComponent: Record<string, number> = {}
+    const pinIndexToComponent: Record<number, number> = {}
     let compIdx = 0
-    for (const pin of pins) {
-      if (pinIdToComponent[pin.pinId] !== undefined) continue
-      const stack = [pin.pinId]
+    for (let i = 0; i < pins.length; i++) {
+      if (pinIndexToComponent[i] !== undefined) continue
+      const stack = [i]
       while (stack.length) {
-        const pid = stack.pop()!
-        if (pinIdToComponent[pid] !== undefined) continue
-        pinIdToComponent[pid] = compIdx
-        for (const nb of adj.get(pid) ?? []) {
-          if (pinIdToComponent[nb] === undefined) stack.push(nb)
+        const idx = stack.pop()!
+        if (pinIndexToComponent[idx] !== undefined) continue
+        pinIndexToComponent[idx] = compIdx
+        for (const nb of adj.get(idx) ?? []) {
+          if (pinIndexToComponent[nb] === undefined) stack.push(nb)
         }
       }
       compIdx++
@@ -130,10 +131,10 @@ export const renetworkWithCondition = (
 
     // Group pins by component
     const pinsByComponent: Record<number, BpcPin[]> = {}
-    for (const pin of pins) {
-      const c = pinIdToComponent[pin.pinId]!
+    for (let i = 0; i < pins.length; i++) {
+      const c = pinIndexToComponent[i]!
       pinsByComponent[c] ??= []
-      pinsByComponent[c]!.push(pin)
+      pinsByComponent[c]!.push(pins[i]!)
     }
 
     // Assign networkIds: first component keeps original, others get fresh

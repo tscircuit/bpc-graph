@@ -51,7 +51,8 @@ export const getBoxSideSubgraph = ({
   // ------------------------------------------------------------------
   //  Helper to add pins / boxes only once
   // ------------------------------------------------------------------
-  const addedPinIds = new Set<string>(subgraph.pins.map((p) => p.pinId))
+  const getPinKey = (pin: BpcPin) => `${pin.boxId}\0${pin.pinId}`
+  const addedPinKeys = new Set<string>(subgraph.pins.map(getPinKey))
   const addedBoxIds = new Set<string>(subgraph.boxes.map((b) => b.boxId))
 
   const addBoxIfNeeded = (boxId: string) => {
@@ -64,9 +65,10 @@ export const getBoxSideSubgraph = ({
   }
 
   const addPinIfNeeded = (pin: BpcPin) => {
-    if (addedPinIds.has(pin.pinId)) return
+    const pinKey = getPinKey(pin)
+    if (addedPinKeys.has(pinKey)) return
     subgraph.pins.push(structuredClone(pin))
-    addedPinIds.add(pin.pinId)
+    addedPinKeys.add(pinKey)
     addBoxIfNeeded(pin.boxId)
   }
 
